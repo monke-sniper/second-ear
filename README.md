@@ -160,9 +160,10 @@ project, Gemini Nano answered three made-up prompts on the device, each with a J
 object that parsed. The first took 15.0 s (n=1), while the model loaded; the next two
 took 4.0 s and 3.6 s (n=2). It is a small model: in 10 answers to made-up prompts it
 wrote a reason past the length limit 4 times and twice named a bank the caller had not.
-The server now cuts the first and drops the second. The cloud fallback has not been seen
-working: App Check refuses it until a debug token is registered. `docs/SPEC.md` §10 has
-all of it.
+The server now cuts the first and drops the second. On Nov 29 one recorded call was
+replayed through the whole system: the on-device answer came back 5.0 s after the alert
+(n=1) and passed every check. The cloud fallback has not been seen working: App Check
+refuses it until a debug token is registered. `docs/SPEC.md` §10 has all of it.
 Every number in
 [Results](#results) is from the version before this change, and none of them depends on
 which model the explainer asks: the explainer never touches detection.

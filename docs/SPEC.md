@@ -672,9 +672,12 @@ Added in Phase 3:
   with a real Firebase project, through `web/explainer.js` and three made-up prompts.
   The first answer after the model was loaded took 15.0 s (n=1). The next two took 4.0 s
   and 3.6 s (n=2). All three were `on_device`, each a JSON object that parsed. That is
-  why the page has 8 s (§2) and why Start wakes the model. Not measured: the same through
-  the whole socket round trip, more than three answers, any other machine, and the cloud
-  fallback. A `page_timeout` in the server log is the sign that an answer came too late.
+  why the page has 8 s (§2) and why Start wakes the model. On Nov 29 one recorded call
+  (`demo_scam.wav`) was replayed in the demo console through the whole system: `explained`
+  came back 5.0 s after `explain` went out (n=1), `on_device`, and the answer passed every
+  check, with a reason of 83 characters and no organisation. Not measured: more than
+  these four answers, any other machine, and the cloud fallback. A `page_timeout` in the
+  server log is the sign that an answer came too late.
 - What the on-device model got wrong that day. In those 3 answers: one reason of 130
   characters (the limit is 120), and `bank_of_america` once for a caller who said only
   `your bank`. In 7 more answers, to prompts sent straight to Chrome's Prompt API with
