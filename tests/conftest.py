@@ -15,10 +15,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from server.app import create_app
-from server.config import get_settings
+from server.config import FirebaseSettings, get_settings
 from server.explainer import Explainer
 from server.live import Services
 from server.notify import NtfyNotifier
+from server.page_explainer import PAGE_TIMEOUT_S
 from server.scorer import StubScorer
 from tests.helpers import FAKE_ORGS, FakeAnthropic, FakeHttp, FakeTranscriber, ScriptedScorer
 
@@ -32,6 +33,8 @@ class Harness:
     anthropic: FakeAnthropic = field(default_factory=FakeAnthropic)
     http: FakeHttp = field(default_factory=FakeHttp)
     calls_dir: Path | None = None  # where /demo/audio looks; None is the real folder
+    firebase: FirebaseSettings | None = None  # set, the page is asked to explain an alert
+    page_timeout_s: float = PAGE_TIMEOUT_S  # how long an `explain` request may wait
 
     def notifier(self) -> NtfyNotifier:
         return NtfyNotifier(topic="test-topic", base_url="https://ntfy.test", client=self.http)
@@ -47,6 +50,8 @@ class Harness:
                 explainer=self.explainer(),
                 notifier_factory=self.notifier,
                 calls_dir=self.calls_dir,
+                firebase=self.firebase,
+                page_timeout_s=self.page_timeout_s,
             )
         )
 
@@ -57,6 +62,8 @@ class Harness:
             scorer=self.scorer,
             explainer=self.explainer(),
             notifier_factory=self.notifier,
+            ask_page=self.firebase is not None,
+            page_timeout_s=self.page_timeout_s,
         )
 
 
@@ -73,9 +80,16 @@ def no_real_model_keys(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     Both provider keys are blanked and the provider is the default for every test, so an
     Explainer built without a client finds no key and makes no request. A test that needs
-    a key or the other provider sets it itself.
+    a key or the other provider sets it itself. The Firebase values are blanked as well,
+    so an app built without `firebase=` never asks the page to explain.
     """
-    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+    for name in (
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "FIREBASE_API_KEY",
+        "FIREBASE_PROJECT_ID",
+        "FIREBASE_APP_ID",
+    ):
         monkeypatch.setenv(name, "")
     monkeypatch.setenv("EXPLAINER_PROVIDER", "anthropic")
     get_settings.cache_clear()
