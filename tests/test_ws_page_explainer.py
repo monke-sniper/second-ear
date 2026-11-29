@@ -110,7 +110,7 @@ def test_an_answer_is_taken_while_the_next_chunk_is_still_in_whisper():
 
 
 def test_a_page_that_says_nothing_gets_the_generic_line_when_the_budget_is_spent():
-    harness = scripted(["send bail money"], [0.9], firebase=FIREBASE, explainer_timeout_s=0.2)
+    harness = scripted(["send bail money"], [0.9], firebase=FIREBASE, page_timeout_s=0.2)
     with harness.client() as client:
         with page(client) as ws:
             send_audio(ws, spoken_chunk())
@@ -134,7 +134,7 @@ def test_a_page_that_cannot_answer_says_so_and_the_generic_line_comes_at_once():
             waited_s = time.monotonic() - asked_at
 
     assert of_type(messages, "explainer")[0]["degraded"] is True
-    assert waited_s < 2.0  # well inside the 4 s the server would otherwise wait
+    assert waited_s < 2.0  # well inside the 8 s the server would otherwise wait
 
 
 def test_an_answer_that_fails_the_checks_never_reaches_the_screen():

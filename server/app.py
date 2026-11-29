@@ -26,7 +26,7 @@ from server.demo import find_demo_audio
 from server.explainer import Explainer
 from server.live import LiveCall, Services, Transcriber
 from server.notify import NtfyNotifier
-from server.page_explainer import page_config
+from server.page_explainer import PAGE_TIMEOUT_S, page_config
 from server.scorer import RiskScorer, load_app_scorer
 from server.stt import load_transcriber
 
@@ -96,6 +96,7 @@ def create_app(
     notifier_factory: Callable[[], NtfyNotifier] | None = None,
     calls_dir: Path | None = None,
     firebase: FirebaseSettings | None = None,
+    page_timeout_s: float = PAGE_TIMEOUT_S,
 ) -> FastAPI:
     """Build the app. Every argument is a seam for tests; the defaults are the real
     Whisper, the trained scorer or its stand-in, Haiku, ntfy from .env, the recordings
@@ -109,6 +110,7 @@ def create_app(
         explainer=explainer if explainer is not None else Explainer(),
         notifier_factory=notifier_factory if notifier_factory is not None else NtfyNotifier,
         ask_page=page_firebase is not None,
+        page_timeout_s=page_timeout_s,
     )
 
     @asynccontextmanager

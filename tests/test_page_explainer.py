@@ -16,14 +16,16 @@ import pytest
 
 from server.config import DEFAULT_FIREBASE_MODEL, ROOT, FirebaseSettings, get_settings
 from server.contracts import MAX_REPLY_CHARS
-from server.explainer import GENERIC_SAFE_EXIT, SCAM_TYPES, Explainer
+from server.explainer import GENERIC_SAFE_EXIT, SCAM_TYPES, TIMEOUT_S, Explainer
 from server.explainer_checks import NO_ORG
-from server.page_explainer import PageDesk, parse_explained, reply_schema
+from server.page_explainer import PAGE_TIMEOUT_S, PageDesk, parse_explained, reply_schema
 from tests.conftest import Harness
 from tests.helpers import EXPLAINER_REPLY, FAKE_ORGS, FakeAnthropic, chunk
 
 FIREBASE = FirebaseSettings(api_key="test-api-key", project_id="second-ear-test", app_id="1:2:web:3")
 CARD = "four one one one two two two two three three three three"
+# A call on which the caller names Chase, so an answer may claim it.
+NAMES_CHASE = [chunk("this is the fraud team at chase calling about your card", 4.0)]
 
 
 def reply(**changes: object) -> str:
@@ -179,7 +181,7 @@ def test_the_pages_answer_goes_through_the_same_checks_and_the_org_lookup():
     anthropic = FakeAnthropic()
     explainer = Explainer(client=anthropic, orgs=FAKE_ORGS)
 
-    result = explainer.from_reply(reply(claimed_org="chase"))
+    result = explainer.from_reply(reply(claimed_org="chase"), NAMES_CHASE)
 
     assert result.degraded is False
     assert (result.scam_type, result.claimed_org, result.org_name) == ("grandparent", "chase", "Chase")
@@ -191,7 +193,7 @@ def test_the_pages_answer_goes_through_the_same_checks_and_the_org_lookup():
 def test_the_schemas_word_for_no_organisation_means_none():
     explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
 
-    result = explainer.from_reply(reply(claimed_org=NO_ORG))
+    result = explainer.from_reply(reply(claimed_org=NO_ORG), NAMES_CHASE)
 
     assert result.degraded is False and result.claimed_org is None and result.org_name is None
 
@@ -222,7 +224,7 @@ def test_a_bad_answer_from_the_page_degrades_to_the_generic_line(text, code, cap
     explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
 
     with caplog.at_level(logging.WARNING):
-        result = explainer.from_reply(text)
+        result = explainer.from_reply(text, NAMES_CHASE)
 
     assert result.degraded is True and result.safe_exit_line == GENERIC_SAFE_EXIT
     assert explainer.last_code == code
@@ -253,3 +255,100 @@ def test_a_degraded_result_takes_a_fixed_code_and_keeps_the_alert_safe(caplog):
     assert result.degraded is True and result.safe_exit_line == GENERIC_SAFE_EXIT
     assert explainer.last_code == "page_timeout"
     assert "explainer degraded: page_timeout" in caplog.text
+
+
+# ------------------------------- what the small on-device model gets wrong, and the rule for it
+
+LONG_REASON = (
+    "The caller claims to be a grandchild in jail and asks for gift cards for bail, "
+    "instructing the recipient not to tell their mother."
+)
+
+
+def test_the_page_gets_eight_seconds_and_the_servers_models_keep_four():
+    # Measured on Nov 24: Gemini Nano answers in about 3.5 to 4.5 s on the build laptop.
+    assert PAGE_TIMEOUT_S == 8.0
+    assert TIMEOUT_S == 4.0
+
+
+def test_a_reason_that_runs_long_from_the_page_is_cut_at_the_last_clause_that_fits():
+    explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
+    assert len(LONG_REASON) > 120
+
+    result = explainer.from_reply(reply(reason=LONG_REASON), NAMES_CHASE)
+
+    assert result.degraded is False and explainer.last_code == "ok"
+    assert result.reason == "The caller claims to be a grandchild in jail and asks for gift cards for bail."
+
+
+def test_a_long_reason_with_no_clause_to_cut_at_ends_on_a_whole_word():
+    explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
+    rambling = "The caller keeps asking for " + "more and more money " * 8
+
+    result = explainer.from_reply(reply(reason=rambling), NAMES_CHASE)
+
+    assert result.degraded is False and len(result.reason) <= 120
+    assert rambling.startswith(result.reason) and result.reason.endswith(("money", "more", "and"))
+    assert "..." not in result.reason and "…" not in result.reason
+
+
+def test_a_long_reason_from_haiku_is_still_refused():
+    # The cut is for the page's model only. The server's models are held to the limit.
+    explainer = Explainer(client=FakeAnthropic(text=reply(reason=LONG_REASON)), orgs=FAKE_ORGS)
+
+    result = explainer.explain(NAMES_CHASE, 0.9)
+
+    assert result.degraded is True and explainer.last_code == "invalid:reason"
+
+
+def test_a_cut_reason_is_still_checked_for_digits():
+    explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
+    with_code = "The caller read out 4111 1111 1111 1111, " + "and asked for it to be repeated back " * 4
+
+    result = explainer.from_reply(reply(reason=with_code), NAMES_CHASE)
+
+    assert result.degraded is True and explainer.last_code == "invalid:reason"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "this is the fraud department at your bank",  # no organisation is named at all
+        "you need to purchase gift cards today",  # "chase" inside another word is not a mention
+        "",
+    ],
+)
+def test_an_organisation_nobody_named_is_dropped_and_the_rest_of_the_answer_is_kept(said):
+    explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
+
+    result = explainer.from_reply(reply(claimed_org="chase"), [chunk(said, 4.0)] if said else [])
+
+    assert result.degraded is False and result.scam_type == "grandparent"
+    assert (result.claimed_org, result.org_name, result.official_number) == (None, None, None)
+
+
+@pytest.mark.parametrize("said", ["this is Chase bank", "CHASE fraud team here", "hello, chase."])
+def test_an_organisation_named_on_the_call_is_kept(said):
+    explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
+
+    result = explainer.from_reply(reply(claimed_org="chase"), [chunk(said, 4.0)])
+
+    assert (result.claimed_org, result.org_name) == ("chase", "Chase")
+
+
+def test_only_the_last_minute_of_the_call_counts_as_named():
+    explainer = Explainer(client=FakeAnthropic(), orgs=FAKE_ORGS)
+    call = [chunk("this is chase bank", 4.0), chunk("now go and buy the gift cards", 90.0)]
+
+    result = explainer.from_reply(reply(claimed_org="chase"), call)
+
+    assert result.degraded is False and result.claimed_org is None
+
+
+def test_haiku_may_still_name_an_organisation_from_what_the_caller_implies():
+    # The naming rule is for the page's small model. Haiku's answer is taken as before.
+    explainer = Explainer(client=FakeAnthropic(text=reply(claimed_org="chase")), orgs=FAKE_ORGS)
+
+    result = explainer.explain([chunk("this is the fraud department at your bank", 4.0)], 0.9)
+
+    assert result.degraded is False and result.claimed_org == "chase"

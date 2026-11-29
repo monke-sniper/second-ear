@@ -42,6 +42,7 @@ The audio is never written to disk by the app.
 | Digit gate | fires only while the latest raw chunk score > 0.50 or a scam alert is active |
 | Explainer context | last 60 s of transcript, every written digit and every number word replaced with `[number]`; a name from the organisation list stays whole |
 | Explainer timeout | 4.0 s, total |
+| Page explainer timeout | 8.0 s, from `explain` sent to `explained` read |
 | Push | max one scam and one code attempt per call, success or not; never contains digits |
 | Scorer window | last 256 tokens, left truncation |
 
@@ -104,7 +105,7 @@ to make the explainer's model call.
 `prompt` is the explainer's user message: the last 60 s of the call with every number
 replaced (§5), so it carries no digit. The page answers with `explained`; the server checks
 that answer and sends the `explainer` event as it would for any model. A page that does
-not answer inside the 4 s budget costs nothing but the answer: the generic line goes out.
+not answer inside its 8 s (§2) costs nothing but the answer: the generic line goes out.
 
 What is sent, and when:
 
@@ -288,15 +289,27 @@ Signatures are listed in the code and are not to be reshaped without updating
   `PREFER_ON_DEVICE`: Gemini Nano in Chrome when the on-device model is there, and the
   cloud model `FIREBASE_AI_MODEL` when it is not. It sends the raw reply back as
   `explained`, and the server runs every check in this section on it. Redaction before
-  the request, the 4 s budget (counted from the moment `explain` is sent), validation and
-  the degraded result are the same as for Haiku.
+  the request, validation and the degraded result are the same as for Haiku.
+- The page's model has 8 s, not 4, counted from the moment `explain` is sent (§2, set by
+  the owner on Nov 24). Gemini Nano on the build laptop needs about 4 s for one answer
+  (§10), so at 4 s most of its answers were late. The alert and the default line are on
+  screen the whole time; only the tailored line and the push text come later.
 - What differs for the page's model: its reply is held to a JSON schema, in the cloud and
   on the device, and a schema cannot say null on every model. So in its schema and its
   instructions "no organisation" is the word `none`, and the check reads `none` as null
   for this answer only. From Haiku or the server's Gemini, `none` is still an unknown
   organisation.
+- Two more rules are for the page's answer alone, because the on-device model is small
+  and broke these in testing (§10). Both were set by the owner on Nov 24.
+  A `reason` over 120 characters is cut, not refused: at the last whole sentence that
+  fits, else the last clause (closed with a full stop), else the last whole word, and
+  never with an ellipsis. A cut that would leave under 40 characters is not taken. The
+  cut reason still has to pass the digit check. And `claimed_org` is kept only when that
+  organisation's name or one of its aliases was said in the last 60 s, as whole words
+  (`chase` inside `purchase` is not a mention). Otherwise the answer is used with no
+  organisation: the sheet must not name a bank nobody named.
 - No model call from the server while the page is asked, and no second try: a page that
-  is silent for 4 s, says it could not ask (`source` `none`), or sends a reply that fails
+  is silent for 8 s, says it could not ask (`source` `none`), or sends a reply that fails
   a check gets the generic line. `EXPLAINER_PROVIDER` still picks the server's model, which
   answers when no page can: `/simulate`, an alert raised after the hang-up, a socket that
   is not the app's own page (§3), and any run without Firebase.
@@ -655,14 +668,28 @@ Added in Phase 3:
   `Origin` host only (`localhost` or `127.0.0.1`, §3), not the scheme or the port. A page
   served by another program on this machine (`http://localhost:3000`) can open the socket;
   a page on any other site cannot.
-- Not measured: how long the page's model takes. The 4 s budget (§2) was set for Haiku.
-  Whether Gemini Nano on this laptop, or the cloud fallback, answers inside it has not
-  been timed, because no Firebase project was connected when the page path was built
-  (Nov 23). Until it is timed, a `page_timeout` in the server log is the sign that an
-  answer came too late. The budget is a §2 number and is not changed without the owner.
-- Not checked in a browser: the on-device path. The Firebase calls in `web/explainer.js`
-  follow the Firebase AI Logic docs and SDK 13.4.0's source, and the tests pin that the
-  code is there; none of them runs Chrome's model.
+- How long the page's model takes, measured on the build laptop on Nov 24 in Chrome 157,
+  with a real Firebase project, through `web/explainer.js` and three made-up prompts.
+  The first answer after the model was loaded took 15.0 s (n=1). The next two took 4.0 s
+  and 3.6 s (n=2). All three were `on_device`, each a JSON object that parsed. That is
+  why the page has 8 s (§2) and why Start wakes the model. Not measured: the same through
+  the whole socket round trip, more than three answers, any other machine, and the cloud
+  fallback. A `page_timeout` in the server log is the sign that an answer came too late.
+- What the on-device model got wrong that day. In those 3 answers: one reason of 130
+  characters (the limit is 120), and `bank_of_america` once for a caller who said only
+  `your bank`. In 7 more answers, to prompts sent straight to Chrome's Prompt API with
+  small changes to the instructions or the schema: reasons of 152, 165 and 124
+  characters among the 5 that had a reason, `bank_of_america` once more for the same
+  caller, and `bank_fraud` twice for a Social Security call. Long reasons and unnamed
+  organisations have rules now (§5). A wrong scam type does not: one that is in the
+  fixed list passes every check.
+- `maxLength` in the JSON schema is not usable on the device: a run of three prompts
+  with it did not finish in 45 s, where three without it took about 10 s. The schema
+  carries no length limit; the check enforces it.
+- Not checked: the cloud fallback. On Nov 24 the App Check debug token was not yet
+  registered in the Firebase project, so every cloud request was refused (HTTP 403 from
+  App Check) and the page answered `none`. No test runs Chrome's model either: the
+  numbers above are from one manual session.
 - Kaggle API token for the cross-dataset test (Sunday only).
 - A recorded demo call at `eval/calls/demo_scam.wav` and a matching row in `labels.csv`.
 - The design system in `docs/design/` was authored at scaffold time, not sourced from a

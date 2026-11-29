@@ -16,9 +16,10 @@ from fastapi.testclient import TestClient
 
 from server.app import create_app
 from server.config import FirebaseSettings, get_settings
-from server.explainer import TIMEOUT_S, Explainer
+from server.explainer import Explainer
 from server.live import Services
 from server.notify import NtfyNotifier
+from server.page_explainer import PAGE_TIMEOUT_S
 from server.scorer import StubScorer
 from tests.helpers import FAKE_ORGS, FakeAnthropic, FakeHttp, FakeTranscriber, ScriptedScorer
 
@@ -33,13 +34,13 @@ class Harness:
     http: FakeHttp = field(default_factory=FakeHttp)
     calls_dir: Path | None = None  # where /demo/audio looks; None is the real folder
     firebase: FirebaseSettings | None = None  # set, the page is asked to explain an alert
-    explainer_timeout_s: float = TIMEOUT_S
+    page_timeout_s: float = PAGE_TIMEOUT_S  # how long an `explain` request may wait
 
     def notifier(self) -> NtfyNotifier:
         return NtfyNotifier(topic="test-topic", base_url="https://ntfy.test", client=self.http)
 
     def explainer(self) -> Explainer:
-        return Explainer(client=self.anthropic, orgs=FAKE_ORGS, timeout_s=self.explainer_timeout_s)
+        return Explainer(client=self.anthropic, orgs=FAKE_ORGS)
 
     def client(self) -> TestClient:
         return TestClient(
@@ -50,6 +51,7 @@ class Harness:
                 notifier_factory=self.notifier,
                 calls_dir=self.calls_dir,
                 firebase=self.firebase,
+                page_timeout_s=self.page_timeout_s,
             )
         )
 
@@ -61,6 +63,7 @@ class Harness:
             explainer=self.explainer(),
             notifier_factory=self.notifier,
             ask_page=self.firebase is not None,
+            page_timeout_s=self.page_timeout_s,
         )
 
 

@@ -143,7 +143,8 @@ How a single alert goes:
 4. The page sends the raw answer back as `explained`. The server checks it exactly as it
    checks Haiku's (a fixed list of scam types, no digits in the line to say, length
    limits, a known organisation) and only then sends it to the screen and into the push.
-5. No answer inside 4 seconds, or an answer that fails a check, and the fixed line shows.
+5. No answer inside 8 seconds, or an answer that fails a check, and the fixed line shows.
+   (The server's own models get 4. Gemini Nano needs about 4 seconds on our laptop.)
 
 Firebase AI Logic requires App Check. The page is only ever served from this machine, so
 it uses App Check's debug provider; [Setup](#set-up-firebase-ai-logic-optional) has the
@@ -154,8 +155,15 @@ answer's shape), [`server/live.py`](server/live.py) (the round trip on the socke
 
 **What is and is not checked.** The server side of this is covered by tests: the
 round trip, the checks, the time limit, a page that leaves mid-answer. The browser side
-is not: no test here runs Chrome's on-device model, and how long Gemini Nano or the cloud
-fallback takes to answer has not been timed (`docs/SPEC.md` §10). Every number in
+was checked by hand, once, on Nov 24: in Chrome 157 on our laptop, with a real Firebase
+project, Gemini Nano answered three made-up prompts on the device, each with a JSON
+object that parsed. The first took 15.0 s (n=1), while the model loaded; the next two
+took 4.0 s and 3.6 s (n=2). It is a small model: in 10 answers to made-up prompts it
+wrote a reason past the length limit 4 times and twice named a bank the caller had not.
+The server now cuts the first and drops the second. The cloud fallback has not been seen
+working: App Check refuses it until a debug token is registered. `docs/SPEC.md` §10 has
+all of it.
+Every number in
 [Results](#results) is from the version before this change, and none of them depends on
 which model the explainer asks: the explainer never touches detection.
 

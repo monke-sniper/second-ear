@@ -19,6 +19,11 @@ from server.contracts import PageAnswer, PageExplainerConfig
 from server.explainer import SCAM_TYPES, Explainer
 from server.explainer_checks import NO_ORG
 
+# Frozen by docs/SPEC.md §2: how long an `explain` request waits for its `explained`.
+# Longer than the 4 s the server's own models get, because Gemini Nano on the build
+# laptop answered in about 3.5 to 4.5 s (measured on Nov 24, SPEC §10).
+PAGE_TIMEOUT_S = 8.0
+
 # Fixed names for the ways the page's call comes to nothing. They are logged, so none
 # of them may ever hold anything from the call.
 PAGE_TIMEOUT = "page_timeout"  # the budget ran out before the page answered

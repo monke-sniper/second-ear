@@ -36,6 +36,7 @@ from server.page_explainer import (
     PAGE_GONE,
     PAGE_NO_ANSWER,
     PAGE_TIMEOUT,
+    PAGE_TIMEOUT_S,
     PageDesk,
     parse_explained,
 )
@@ -89,6 +90,7 @@ class Services:
     explainer: Explainer
     notifier_factory: Callable[[], NtfyNotifier]
     ask_page: bool = False
+    page_timeout_s: float = PAGE_TIMEOUT_S
 
 
 def event_type(text: str) -> str:
@@ -355,7 +357,7 @@ class LiveCall:
             await self._send(ExplainRequest(id=request_id, t_s=alert.t_s, prompt=prompt))
             if self._gone or not self._open:  # it left as the request went out
                 return None
-            answer = await asyncio.wait_for(waiting, timeout=explainer.timeout_s)
+            answer = await asyncio.wait_for(waiting, timeout=self.services.page_timeout_s)
         except asyncio.TimeoutError:
             return explainer.degraded(PAGE_TIMEOUT)
         finally:
@@ -366,7 +368,7 @@ class LiveCall:
             return explainer.degraded(PAGE_NO_ANSWER)
         # Where the model ran is one of two fixed words, so it is safe in a log line.
         log.info("explainer answered by the page: %s", answer.source)
-        return explainer.from_reply(answer.text)
+        return explainer.from_reply(answer.text, chunks)
 
     async def _push_code(self, notifier: NtfyNotifier) -> None:
         try:

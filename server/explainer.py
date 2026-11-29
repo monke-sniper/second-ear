@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from server.config import get_settings
 from server.contracts import ExplainerResult, TranscriptChunk
-from server.explainer_checks import NO_ORG, OK, Reply, check_reply
-from server.explainer_prompt import system_message, user_message
+from server.explainer_checks import NO_ORG, OK, Reply, check_reply, org_was_said
+from server.explainer_prompt import recent_text, system_message, user_message
 from server.gemini_client import GEMINI_REQUEST_OPTIONS, GeminiClient
 from server.orgs import Org, load_orgs  # also imported from here by tests and callers
 
@@ -128,18 +128,35 @@ class Explainer:
             result, code = None, f"error:{type(exc).__name__}"
         return self._settle(result, code)
 
-    def from_reply(self, text: str) -> ExplainerResult:
+    def from_reply(self, text: str, chunks: Sequence[TranscriptChunk]) -> ExplainerResult:
         """Check an answer that a model gave somewhere else, and look its org up.
 
         The page asks its own model through Firebase AI Logic (docs/SPEC.md §5); what
         comes back goes through every check a reply to `explain` does, and fails to
-        the same generic line. It never raises and asks no model.
+        the same generic line. It never raises and asks no model. Two rules are for
+        this answer alone, because the on-device model is small: a reason that runs
+        long is cut where one from Haiku is refused, and an organisation is kept only
+        when `chunks` show it was said on the call.
         """
         try:
-            result, code = self._checked(text, no_org=NO_ORG)
+            result, code = self._checked(text, no_org=NO_ORG, trim_reason=True)
+            if result is not None:
+                result = self._named_only(result, chunks)
         except Exception as exc:
             result, code = None, f"error:{type(exc).__name__}"
         return self._settle(result, code)
+
+    def _named_only(
+        self, result: ExplainerResult, chunks: Sequence[TranscriptChunk]
+    ) -> ExplainerResult:
+        """`result` without its organisation, unless that organisation's name or an
+        alias was said in the last `CONTEXT_S` seconds. The rest of the answer stays."""
+        org = self.orgs.get(result.claimed_org) if result.claimed_org else None
+        if org is None or org_was_said((org.name, *org.aliases), recent_text(chunks, CONTEXT_S)):
+            return result
+        return result.model_copy(
+            update={"claimed_org": None, "org_name": None, "official_number": None}
+        )
 
     def degraded(self, code: str) -> ExplainerResult:
         """The generic line, for a caller whose own model call came to nothing.
@@ -186,12 +203,14 @@ class Explainer:
         return self._checked(text)
 
     def _checked(
-        self, text: str, *, no_org: str | None = None
+        self, text: str, *, no_org: str | None = None, trim_reason: bool = False
     ) -> tuple[ExplainerResult | None, str]:
         """Every docs/SPEC.md §5 check on a reply, whoever asked the model."""
         if not text.strip():
             return None, "empty_reply"
-        reply, code = check_reply(text, SCAM_TYPES, self.orgs.keys(), no_org=no_org)
+        reply, code = check_reply(
+            text, SCAM_TYPES, self.orgs.keys(), no_org=no_org, trim_reason=trim_reason
+        )
         if reply is None:
             return None, code
         return self._result(reply), OK

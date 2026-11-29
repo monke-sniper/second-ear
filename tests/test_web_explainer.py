@@ -12,6 +12,7 @@ from typing import get_args
 
 from server.config import WEB_DIR
 from server.contracts import MAX_REPLY_CHARS, PageAnswer
+from server.page_explainer import PAGE_TIMEOUT_S
 from tests.test_web_call import function_body, js_constant
 
 APP_JS = (WEB_DIR / "app.js").read_text(encoding="utf-8")
@@ -107,6 +108,11 @@ def test_the_idle_session_is_let_go_however_a_call_or_a_replay_ends():
     # Letting go must never throw: the code that ends a call still has a sheet to close.
     rest = function_body(EXPLAINER_JS, "export function restExplainer()")
     assert rest.index("try {") < rest.index("session.destroy();") < rest.index("} catch {")
+
+
+def test_a_demo_replay_waits_out_the_pages_time_limit_before_it_ends():
+    # Ending sooner would cut off an on-device answer to the last alert of a replay.
+    assert js_constant(DEMO_JS, "EXPLAINER_MS") >= PAGE_TIMEOUT_S * 1000
 
 
 def test_the_sheet_says_where_the_line_was_written_only_for_an_answer_the_page_gave():

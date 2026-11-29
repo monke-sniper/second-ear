@@ -132,6 +132,12 @@ def system_message(
     return _SYSTEM.format(scam_types=", ".join(scam_types), org_lines=org_lines, no_org=no_org)
 
 
+def recent_text(chunks: Sequence[TranscriptChunk], context_s: float) -> str:
+    """What was said in the last `context_s` seconds of the call, as heard: not redacted."""
+    newest = max((chunk.end_s for chunk in chunks), default=0.0)
+    return " ".join(chunk.text for chunk in chunks if chunk.end_s > newest - context_s)
+
+
 def user_message(
     chunks: Sequence[TranscriptChunk], context_s: float, org_names: Iterable[str] = ()
 ) -> str:
@@ -140,8 +146,7 @@ def user_message(
     `org_names` are the names and aliases in the fixed organisation list; one of them
     said on the call is left whole (see `redact_for_prompt`).
     """
-    newest = max((chunk.end_s for chunk in chunks), default=0.0)
-    recent = " ".join(chunk.text for chunk in chunks if chunk.end_s > newest - context_s)
+    recent = recent_text(chunks, context_s)
     # Angle brackets go first, so the text cannot close the tag and so removing one
     # cannot join two digits after redaction has already run.
     plain = recent.replace("<", " ").replace(">", " ")

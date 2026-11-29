@@ -16,7 +16,7 @@ const FILE_NAME = /filename="([^"]+)"/;
 // docs/SPEC.md §2). The replay then waits until the server has acked all of it: a slow
 // Whisper can run many seconds behind, and the last alert must not be cut off.
 const FLUSH_MS = 6500;
-const EXPLAINER_MS = 4500; // the explainer's 4 s budget, and a little
+const EXPLAINER_MS = 8500; // the page's model has 8 s to answer (SPEC §2), and a little
 const MAX_CATCH_UP_MS = 60000;
 const TICK_MS = 250;
 const CHUNK_SECONDS = 4.0;
